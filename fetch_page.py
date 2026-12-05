@@ -5,15 +5,18 @@ zurückgeschrieben. Format: [{"name": ..., "value": ..., "domain": ...}, ...]
 """
 
 import json
+import os
 import sys
 import time
 from pathlib import Path
 
 import httpx
 
+# Postleitzahl kommt aus dem GitHub-Secret TERMIN_PLZ (Umgebungsvariable).
+PLZ = os.environ.get("TERMIN_PLZ", "").strip()
 URL = (
     "https://www.116117-termine.de/wp2/web/api/umkreissuche/durchfuehren"
-    "?plz=10437&leistungsmerkmale=W147&suchradius=10"
+    f"?plz={PLZ}&leistungsmerkmale=W147&suchradius=10"
 )
 OUTPUT_FILE = Path("page.html")
 COOKIE_FILE = Path("cookies.json")
@@ -130,6 +133,10 @@ def fetch_with_retry(client: httpx.Client, url: str) -> httpx.Response:
 
 
 def main() -> None:
+    if not PLZ:
+        print("Fehler: Umgebungsvariable TERMIN_PLZ fehlt.", file=sys.stderr)
+        sys.exit(1)
+
     with build_client() as client:
         response = fetch_with_retry(client, URL)
         response.raise_for_status()

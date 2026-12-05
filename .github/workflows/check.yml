@@ -60,6 +60,8 @@ jobs:
         id: fetch
         if: ${{ !inputs.test_url }}
         continue-on-error: true
+        env:
+          TERMIN_PLZ: ${{ secrets.TERMIN_PLZ }}
         run: python fetch_page.py
 
       - name: Chromium installieren
@@ -72,6 +74,8 @@ jobs:
         env:
           STATE_JSON: ${{ secrets.STATE_JSON }}
           TEST_URL: ${{ inputs.test_url }}
+          TERMIN_CODE: ${{ secrets.TERMIN_CODE }}
+          TERMIN_PLZ: ${{ secrets.TERMIN_PLZ }}
         run: |
           if [ -n "$STATE_JSON" ]; then
             echo "$STATE_JSON" | base64 -d > state.json

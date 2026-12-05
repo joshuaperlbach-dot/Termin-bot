@@ -20,7 +20,11 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 from fetch_page import OUTPUT_FILE
 
-DEFAULT_URL = "https://www.116117-termine.de/termin/suchen/DFGP-4KPY-SBBW/10437/W147?suchradius=10"
+# Vermittlungscode und Postleitzahl kommen aus den GitHub-Secrets
+# TERMIN_CODE und TERMIN_PLZ (Umgebungsvariablen), nicht aus dem Code.
+CODE = os.environ.get("TERMIN_CODE", "").strip()
+PLZ = os.environ.get("TERMIN_PLZ", "").strip()
+DEFAULT_URL = f"https://www.116117-termine.de/termin/suchen/{CODE}/{PLZ}/W147?suchradius=10"
 
 # Testlauf: TEST_URL (aus dem Workflow-Eingabefeld) ersetzt die normale Suchseite.
 TEST_URL = os.environ.get("TEST_URL", "").strip()
@@ -58,6 +62,9 @@ def main() -> None:
 
     if TEST_URL:
         print(f"TESTLAUF mit {TEST_URL}")
+    elif not CODE or not PLZ:
+        print("Fehler: Umgebungsvariable TERMIN_CODE oder TERMIN_PLZ fehlt.", file=sys.stderr)
+        sys.exit(1)
 
     with sync_playwright() as p:
         browser = p.chromium.launch(

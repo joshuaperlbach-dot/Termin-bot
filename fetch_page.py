@@ -1,4 +1,4 @@
-"""Ruft eine URL ab und speichert den Response-Text in page.html.
+"""Ruft die Terminsuche-API ab und prüft auf freie Termine.
 
 Cookies werden aus cookies.json geladen und nach jedem Request dorthin
 zurückgeschrieben. Format: [{"name": ..., "value": ..., "domain": ...}, ...]
@@ -11,12 +11,16 @@ from pathlib import Path
 
 import httpx
 
-URL = "https://www.116117-termine.de/termin/suchen/DFGP-4KPY-SBBW/10437/W147?suchradius=10"
+URL = (
+    "https://www.116117-termine.de/wp2/web/api/umkreissuche/durchfuehren"
+    "?plz=10437&leistungsmerkmale=W147&suchradius=10"
+)
 OUTPUT_FILE = Path("page.html")
 COOKIE_FILE = Path("cookies.json")
 TIMEOUT = 20.0
 
-SEARCH_TERM = "TERMINE"  # Text, nach dem im HTML gesucht wird
+# Kommt dieser Text im JSON vor, ist die Trefferliste LEER (kein Termin frei).
+EMPTY_MARKER = '"suchergebnisse": []'
 
 RETRY_STATUS = {403, 503}
 MAX_RETRIES = 3
@@ -37,20 +41,10 @@ HEADERS = {
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
         "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     ),
-    "Accept": (
-        "text/html,application/xhtml+xml,application/xml;q=0.9,"
-        "image/avif,image/webp,image/apng,*/*;q=0.8"
-    ),
+    "Accept": "application/json, text/plain, */*",
     "Accept-Language": "de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7",
-    "Referer": "https://www.google.com/",
-    "sec-ch-ua": '"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"',
-    "sec-ch-ua-mobile": "?0",
-    "sec-ch-ua-platform": '"Windows"',
-    "sec-fetch-dest": "document",
-    "sec-fetch-mode": "navigate",
-    "sec-fetch-site": "cross-site",
-    "sec-fetch-user": "?1",
-    "Upgrade-Insecure-Requests": "1",
+    "Referer": "https://www.116117-termine.de/",
+    "Authorization": "Basic OkRGP4aTNetQWS1TqkJX",
 }
 
 
@@ -90,9 +84,12 @@ def build_client() -> httpx.Client:
     return client
 
 
-def check_term(html: str) -> bool:
-    """True, wenn SEARCH_TERM im HTML vorkommt. Wird auch von fallback.py genutzt."""
-    return SEARCH_TERM in html
+def check_term(body: str) -> bool:
+    """True, wenn freie Termine vorliegen (leere Trefferliste kommt NICHT vor).
+
+    Wird auch von fallback.py genutzt.
+    """
+    return EMPTY_MARKER not in body
 
 
 def is_challenge(text: str) -> bool:
@@ -140,10 +137,10 @@ def main() -> None:
         print(f"{response.status_code} – {len(response.text)} Zeichen gespeichert in {OUTPUT_FILE}")
 
     if check_term(response.text):
-        print(f"TREFFER: '{SEARCH_TERM}' gefunden auf {URL}")
+        print(f"TREFFER: freie Termine laut {URL}")
         sys.exit(0)
 
-    print(f"Kein Treffer: '{SEARCH_TERM}' nicht im HTML von {URL}.", file=sys.stderr)
+    print(f"Kein Treffer: keine freien Termine laut {URL}.", file=sys.stderr)
     sys.exit(1)
 
 

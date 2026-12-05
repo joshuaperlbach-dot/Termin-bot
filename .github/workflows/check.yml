@@ -110,7 +110,6 @@ jobs:
           fi
           curl --fail-with-body -sS --retry 3 --max-time 15 \
             -H "Title: Termin-Check" \
-            -H "Priority: high" \
             -H "Tags: calendar" \
             "${LINK_HEADERS[@]}" \
             -d "$MESSAGE" \

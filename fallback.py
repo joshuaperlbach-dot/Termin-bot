@@ -1,6 +1,6 @@
-"""Playwright-Fallback: lädt die Seite mit headless Chromium und prüft sie mit check_term.
+"""Playwright-Fallback: ruft die API mit echtem headless Chromium ab und prüft sie.
 
-Wird in der CI ausgeführt, wenn fetch_page.py mit Exit-Code 2 (Challenge) endet.
+Wird in der CI ausgeführt, wenn fetch_page.py mit Fehler endet.
 Exit 0 bei Treffer, sonst Exit 1.
 """
 
@@ -9,7 +9,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-from fetch_page import OUTPUT_FILE, SEARCH_TERM, URL, check_term
+from fetch_page import EMPTY_MARKER, OUTPUT_FILE, URL, check_term
 
 STATE_FILE = Path("state.json")
 TIMEOUT_MS = 30_000
@@ -21,22 +21,37 @@ def main() -> None:
         print(f"Hinweis: {STATE_FILE} fehlt – starte ohne gespeicherten Zustand.", file=sys.stderr)
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
+        browser = p.chromium.launch(
+            headless=True,
+            args=[
+                "--disable-blink-features=AutomationControlled",
+                "--no-sandbox",
+            ],
+        )
         try:
-            context = browser.new_context(storage_state=storage_state)
+            context = browser.new_context(
+                storage_state=storage_state,
+                locale="de-DE",
+                user_agent=(
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+                ),
+            )
             page = context.new_page()
-            page.goto(URL, wait_until="load", timeout=TIMEOUT_MS)
-            html = page.content()
+            response = page.goto(URL, wait_until="domcontentloaded", timeout=TIMEOUT_MS)
+            if response is not None:
+                print(f"HTTP-Status: {response.status}")
+            body = page.content()
         finally:
             browser.close()
 
-    OUTPUT_FILE.write_text(html, encoding="utf-8")
+    OUTPUT_FILE.write_text(body, encoding="utf-8")
 
-    if check_term(html):
-        print(f"TREFFER: '{SEARCH_TERM}' gefunden auf {URL}")
+    if check_term(body):
+        print(f"TREFFER: freie Termine laut {URL}")
         sys.exit(0)
 
-    print(f"Kein Treffer: '{SEARCH_TERM}' nicht im HTML von {URL}.", file=sys.stderr)
+    print(f"Kein Treffer: keine freien Termine laut {URL}.", file=sys.stderr)
     sys.exit(1)
 
 

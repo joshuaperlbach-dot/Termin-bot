@@ -70,13 +70,28 @@ jobs:
           fi
           python fallback.py
 
+      # Nachricht per ntfy bei Treffer ("hit") oder unbekannter Seite ("different").
+      # Bei "0 TERMINE IM UMKREIS" ("none") kommt keine Nachricht.
+      # NOTIFY_URL = ntfy-Topic-Adresse, z. B. https://ntfy.sh/dein-geheimer-topic
       - name: Notify
-        if: steps.fetch.outcome == 'success' || steps.fallback.outcome == 'success'
+        if: >-
+          steps.fetch.outcome == 'success' ||
+          steps.fallback.outputs.result == 'hit' ||
+          steps.fallback.outputs.result == 'different'
         env:
           NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
+          MESSAGE: ${{ steps.fallback.outputs.message }}
         run: |
-          if [ -n "$NOTIFY_URL" ]; then
-            curl --fail-with-body -sS -X POST -H "Content-Type: text/plain" --data "Treffer" "$NOTIFY_URL"
-          else
+          if [ -z "$NOTIFY_URL" ]; then
             echo "Kein NOTIFY_URL gesetzt"
+            exit 0
           fi
+          if [ -z "$MESSAGE" ]; then
+            MESSAGE="Termine frei! Jetzt auf 116117-termine.de buchen."
+          fi
+          curl --fail-with-body -sS --retry 3 --max-time 15 \
+            -H "Title: Termin-Check" \
+            -H "Priority: high" \
+            -H "Tags: calendar" \
+            -d "$MESSAGE" \
+            "$NOTIFY_URL"

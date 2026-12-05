@@ -1,9 +1,15 @@
 """Playwright-Fallback: lädt die Terminsuche-Seite mit headless Chromium und prüft den Text.
 
 Wird in der CI ausgeführt, wenn fetch_page.py mit Fehler endet.
-Exit 0 bei Treffer, sonst Exit 1.
+
+Ergebnis (als Step-Outputs "result" und "message" für den Workflow):
+- "none":      Seite zeigt "0 TERMINE IM UMKREIS" -> keine Termine, keine Nachricht
+- "hit":       Seite zeigt z. B. "237 TERMINE IM UMKREIS" -> Nachricht per ntfy
+- "different": weder noch (Fehler-, Challenge- oder neue Seite) -> Nachricht per ntfy
+Alle drei enden mit Exit 0. Nur ein echter Fehler (Absturz) endet mit Exit != 0.
 """
 
+import os
 import re
 import sys
 from pathlib import Path
@@ -18,13 +24,24 @@ URL = "https://www.116117-termine.de/termin/suchen/DFGP-4KPY-SBBW/10437/W147?suc
 STATE_FILE = Path("state.json")
 TIMEOUT_MS = 30_000
 
-# "0 TERMINE", aber nicht "10 TERMINE", "20 TERMINE" usw.
-ZERO_PATTERN = re.compile(r"(?<!\d)0\s+TERMINE")
+# Zeile oben auf der Ergebnisseite, z. B. "0 TERMINE IM UMKREIS VON 10 KM"
+# oder "237 TERMINE IM UMKREIS VON 5 KM".
+COUNT_PATTERN = re.compile(r"(?<!\d)(\d+)\s+TERMINE\s+IM\s+UMKREIS", re.IGNORECASE)
 
 
-def has_appointments(text: str) -> bool:
-    """Treffer: Text enthält TERMINE, aber nicht "0 TERMINE"."""
-    return "TERMINE" in text and not ZERO_PATTERN.search(text)
+def appointment_count(text: str) -> int | None:
+    """Anzahl der Termine laut Seite, oder None, wenn die Zeile fehlt."""
+    match = COUNT_PATTERN.search(text)
+    return int(match.group(1)) if match else None
+
+
+def set_outputs(result: str, message: str = "") -> None:
+    """Gibt Ergebnis und Nachrichtentext als Step-Outputs an GitHub Actions weiter."""
+    output = os.environ.get("GITHUB_OUTPUT")
+    if output:
+        with open(output, "a", encoding="utf-8") as f:
+            f.write(f"result={result}\n")
+            f.write(f"message={message}\n")
 
 
 def main() -> None:
@@ -66,12 +83,26 @@ def main() -> None:
 
     OUTPUT_FILE.write_text(html, encoding="utf-8")
 
-    if has_appointments(text):
-        print(f"TREFFER: freie Termine laut {URL}")
-        sys.exit(0)
+    count = appointment_count(text)
 
-    print(f"Kein Treffer: keine freien Termine laut {URL}.", file=sys.stderr)
-    sys.exit(1)
+    if count == 0:
+        print("Keine Treffer: Seite zeigt '0 TERMINE IM UMKREIS'.")
+        set_outputs("none")
+        return
+
+    if count is not None:
+        message = f"{count} Termine frei! Jetzt auf 116117-termine.de buchen."
+        print(f"TREFFER: {message}")
+        set_outputs("hit", message)
+        return
+
+    print("SEITE ANDERS: keine Zeile 'X TERMINE IM UMKREIS' gefunden – bitte prüfen.")
+    print("Anfang des Seitentexts:")
+    print(text[:500])
+    set_outputs(
+        "different",
+        "Die Terminseite sieht anders aus als sonst - vielleicht gibt es Termine. Bitte prüfen!",
+    )
 
 
 if __name__ == "__main__":

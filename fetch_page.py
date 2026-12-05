@@ -11,12 +11,12 @@ from pathlib import Path
 
 import httpx
 
-URL = "https://example.com"
+URL = "https://www.116117-termine.de/termin/suchen/DFGP-4KPY-SBBW/10437/W147?suchradius=10"
 OUTPUT_FILE = Path("page.html")
 COOKIE_FILE = Path("cookies.json")
 TIMEOUT = 20.0
 
-SEARCH_TERM = "Verfügbar"  # Text, nach dem im HTML gesucht wird
+SEARCH_TERM = "TERMINE"  # Text, nach dem im HTML gesucht wird
 
 RETRY_STATUS = {403, 503}
 MAX_RETRIES = 3

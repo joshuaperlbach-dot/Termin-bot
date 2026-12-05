@@ -1,0 +1,56 @@
+name: Tagesbericht
+
+on:
+  workflow_dispatch:
+  schedule:
+    # 19:00 UTC = 20:00 Uhr deutscher Winterzeit (im Sommer kommt er um 21:00 Uhr).
+    - cron: "0 19 * * *"
+
+permissions:
+  actions: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Läufe von heute zählen und melden
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
+        run: |
+          # Alle Läufe von Termin-Check seit heute 0:00 Uhr (deutsche Zeit) holen.
+          START=$(TZ=Europe/Berlin date -d 'today 00:00' +%s)
+          SINCE=$(date -u -d "@$START" +%Y-%m-%dT%H:%M:%SZ)
+          gh api --paginate \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/check.yml/runs?per_page=100&created=%3E%3D$SINCE" \
+            --jq '.workflow_runs[] | [.event, (.conclusion // "laeuft")] | @tsv' > runs.tsv
+
+          TOTAL=$(wc -l < runs.tsv)
+          AUTO=$(awk -F'\t' '$1 == "schedule"' runs.tsv | wc -l)
+          OK=$(awk -F'\t' '$2 == "success"' runs.tsv | wc -l)
+          FAIL=$(awk -F'\t' '$2 == "failure"' runs.tsv | wc -l)
+          OTHER=$((TOTAL - OK - FAIL))
+
+          MSG="Heute: $TOTAL Läufe, davon $AUTO automatisch. $OK ok, $FAIL mit Fehler, $OTHER abgebrochen oder laufend."
+          TITLE="Termin-Check: alles ok"
+          if [ "$AUTO" -eq 0 ]; then
+            MSG="$MSG Achtung: kein automatischer Lauf heute - Zeitplan prüfen!"
+            TITLE="Termin-Check: bitte pruefen"
+          elif [ "$FAIL" -gt 0 ]; then
+            MSG="$MSG Fehlgeschlagene Läufe unter Actions ansehen."
+            TITLE="Termin-Check: bitte pruefen"
+          fi
+          echo "$TITLE"
+          echo "$MSG"
+
+          if [ -z "$NOTIFY_URL" ]; then
+            echo "Kein NOTIFY_URL gesetzt"
+            exit 0
+          fi
+          curl --fail-with-body -sS --retry 3 --max-time 15 \
+            -H "Title: $TITLE" \
+            -H "Tags: bar_chart" \
+            -H "Click: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions" \
+            -d "$MSG" \
+            "$NOTIFY_URL"

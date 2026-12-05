@@ -2,6 +2,11 @@ name: Termin-Check
 
 on:
   workflow_dispatch:
+    inputs:
+      test_url:
+        description: "Testlauf: andere Suchseite prüfen (leer lassen für normalen Lauf)"
+        required: false
+        default: ""
   schedule:
     - cron: "*/10 * * * *"
 
@@ -50,20 +55,23 @@ jobs:
           curl -s https://ipinfo.io/ip
 
       # Endet das Script nicht mit 0 (Treffer), übernimmt der Fallback.
+      # Im Testlauf (test_url gesetzt) wird dieser Schritt übersprungen.
       - name: Seite abrufen
         id: fetch
+        if: ${{ !inputs.test_url }}
         continue-on-error: true
         run: python fetch_page.py
 
       - name: Chromium installieren
-        if: steps.fetch.outcome == 'failure'
+        if: steps.fetch.outcome == 'failure' || inputs.test_url
         run: python -m playwright install --with-deps chromium
 
       - name: Fallback
         id: fallback
-        if: steps.fetch.outcome == 'failure'
+        if: steps.fetch.outcome == 'failure' || inputs.test_url
         env:
           STATE_JSON: ${{ secrets.STATE_JSON }}
+          TEST_URL: ${{ inputs.test_url }}
         run: |
           if [ -n "$STATE_JSON" ]; then
             echo "$STATE_JSON" | base64 -d > state.json

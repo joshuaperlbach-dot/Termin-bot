@@ -20,7 +20,12 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 from fetch_page import OUTPUT_FILE
 
-URL = "https://www.116117-termine.de/termin/suchen/DFGP-4KPY-SBBW/10437/W147?suchradius=10"
+DEFAULT_URL = "https://www.116117-termine.de/termin/suchen/DFGP-4KPY-SBBW/10437/W147?suchradius=10"
+
+# Testlauf: TEST_URL (aus dem Workflow-Eingabefeld) ersetzt die normale Suchseite.
+TEST_URL = os.environ.get("TEST_URL", "").strip()
+URL = TEST_URL or DEFAULT_URL
+PREFIX = "[TEST] " if TEST_URL else ""
 STATE_FILE = Path("state.json")
 TIMEOUT_MS = 30_000
 
@@ -41,13 +46,16 @@ def set_outputs(result: str, message: str = "") -> None:
     if output:
         with open(output, "a", encoding="utf-8") as f:
             f.write(f"result={result}\n")
-            f.write(f"message={message}\n")
+            f.write(f"message={PREFIX + message if message else ''}\n")
 
 
 def main() -> None:
     storage_state = str(STATE_FILE) if STATE_FILE.exists() else None
     if storage_state is None:
         print(f"Hinweis: {STATE_FILE} fehlt – starte ohne gespeicherten Zustand.", file=sys.stderr)
+
+    if TEST_URL:
+        print(f"TESTLAUF mit {TEST_URL}")
 
     with sync_playwright() as p:
         browser = p.chromium.launch(

@@ -39,32 +39,45 @@ jobs:
           VPN_USER: ${{ secrets.VPN_USER }}
           VPN_PASS: ${{ secrets.VPN_PASS }}
         run: |
+          if [ -z "$VPN_CONFIG" ] || [ -z "$VPN_USER" ] || [ -z "$VPN_PASS" ]; then
+            echo "VPN_CONFIG, VPN_USER oder VPN_PASS fehlt"; exit 1
+          fi
           sudo apt-get update -qq
           sudo apt-get install -y -qq openvpn
           echo "$VPN_CONFIG" | base64 -d > /tmp/nord.ovpn
-          echo "$VPN_USER" > /tmp/auth.txt
-          echo "$VPN_PASS" >> /tmp/auth.txt
+          printf '%s\n%s\n' "$VPN_USER" "$VPN_PASS" > /tmp/auth.txt
+          chmod 600 /tmp/auth.txt
           sudo openvpn --config /tmp/nord.ovpn --auth-user-pass /tmp/auth.txt --daemon --log /tmp/vpn.log
           for i in $(seq 1 30); do
-            if grep -q "Initialization Sequence Completed" /tmp/vpn.log 2>/dev/null; then
+            if sudo grep -q "Initialization Sequence Completed" /tmp/vpn.log 2>/dev/null; then
               echo "VPN verbunden"; break
             fi
             sleep 1
           done
-          if ! grep -q "Initialization Sequence Completed" /tmp/vpn.log 2>/dev/null; then
+          if ! sudo grep -q "Initialization Sequence Completed" /tmp/vpn.log 2>/dev/null; then
             echo "VPN-Verbindung fehlgeschlagen:"; sudo tail -n 30 /tmp/vpn.log; exit 1
           fi
           curl -s https://ipinfo.io/ip
 
+      # 0 = Treffer, 1 = kein Treffer oder Fehler, 2 = Challenge (dann Fallback)
       - name: Seite abrufen
-        run: python fetch_page.py
+        id: fetch
+        run: |
+          set +e
+          python fetch_page.py
+          code=$?
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" -ne 0 ] && [ "$code" -ne 2 ]; then
+            exit "$code"
+          fi
 
       - name: Chromium installieren
-        if: failure()
+        if: steps.fetch.outputs.exit_code == '2'
         run: python -m playwright install --with-deps chromium
 
       - name: Fallback
-        if: failure()
+        id: fallback
+        if: steps.fetch.outputs.exit_code == '2'
         env:
           STATE_JSON: ${{ secrets.STATE_JSON }}
         run: |
@@ -74,15 +87,12 @@ jobs:
           python fallback.py
 
       - name: Notify
-        if: success()
+        if: steps.fetch.outputs.exit_code == '0' || steps.fallback.outcome == 'success'
         env:
           NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
         run: |
           if [ -n "$NOTIFY_URL" ]; then
-            curl --fail-with-body -X POST -H "Content-Type: text/plain" --data "Treffer" "$NOTIFY_URL"
+            curl --fail-with-body -sS -X POST -H "Content-Type: text/plain" --data "Treffer" "$NOTIFY_URL"
           else
             echo "Kein NOTIFY_URL gesetzt"
           fi
-
-
-Das wirft mir immer errors. korrigier den mal, dann paste ich das neu

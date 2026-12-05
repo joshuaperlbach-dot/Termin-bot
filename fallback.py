@@ -28,6 +28,7 @@ URL = TEST_URL or DEFAULT_URL
 PREFIX = "[TEST] " if TEST_URL else ""
 STATE_FILE = Path("state.json")
 TIMEOUT_MS = 30_000
+SETTLE_SECONDS = 15  # so lange wird "0 TERMINE" noch neu geprüft
 
 # Zeile oben auf der Ergebnisseite, z. B. "0 TERMINE IM UMKREIS VON 10 KM"
 # oder "237 TERMINE IM UMKREIS VON 5 KM".
@@ -84,14 +85,28 @@ def main() -> None:
                 page.get_by_text("TERMINE").first.wait_for(timeout=TIMEOUT_MS)
             except PlaywrightTimeout:
                 print("Hinweis: 'TERMINE' ist nicht rechtzeitig erschienen.", file=sys.stderr)
-            html = page.content()
+            # Die Seite zeigt beim Laden kurz "0 TERMINE", bevor die Ergebnisse
+            # da sind. Deshalb warten, bis keine Anfragen mehr laufen, und die
+            # Zahl dann noch bis zu SETTLE_SECONDS lang neu lesen.
+            try:
+                page.wait_for_load_state("networkidle", timeout=15_000)
+            except PlaywrightTimeout:
+                print("Hinweis: Seite wurde nicht ganz ruhig.", file=sys.stderr)
             text = page.inner_text("body")
+            for _ in range(SETTLE_SECONDS):
+                if appointment_count(text) not in (None, 0):
+                    break
+                page.wait_for_timeout(1_000)
+                text = page.inner_text("body")
+            html = page.content()
         finally:
             browser.close()
 
     OUTPUT_FILE.write_text(html, encoding="utf-8")
 
     count = appointment_count(text)
+    match = COUNT_PATTERN.search(text)
+    print(f"Gelesene Zeile: {match.group(0) if match else '(keine)'}")
 
     if count == 0:
         print("Keine Treffer: Seite zeigt '0 TERMINE IM UMKREIS'.")

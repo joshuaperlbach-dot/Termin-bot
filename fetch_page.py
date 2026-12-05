@@ -1,148 +1,77 @@
-"""Ruft die Terminsuche-API ab und prüft auf freie Termine.
+name: Termin-Check
 
-Cookies werden aus cookies.json geladen und nach jedem Request dorthin
-zurückgeschrieben. Format: [{"name": ..., "value": ..., "domain": ...}, ...]
-"""
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/10 * * * *"
 
-import json
-import sys
-import time
-from pathlib import Path
+concurrency:
+  group: termin-check
+  cancel-in-progress: false
 
-import httpx
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
 
-URL = (
-    "https://www.116117-termine.de/wp2/web/api/umkreissuche/durchfuehren"
-    "?plz=10437&leistungsmerkmale=W147&suchradius=10"
-)
-OUTPUT_FILE = Path("page.html")
-COOKIE_FILE = Path("cookies.json")
-TIMEOUT = 20.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
 
-# Kommt dieser Text im JSON vor, ist die Trefferliste LEER (kein Termin frei).
-EMPTY_MARKER = '"suchergebnisse": []'
+      - name: Abhängigkeiten installieren
+        run: pip install -r requirements.txt
 
-RETRY_STATUS = {403, 503}
-MAX_RETRIES = 3
-BACKOFF_BASE = 2  # Wartezeiten: 2, 4, 8 Sekunden
+      - name: NordVPN verbinden
+        env:
+          VPN_CONFIG: ${{ secrets.VPN_CONFIG }}
+          VPN_USER: ${{ secrets.VPN_USER }}
+          VPN_PASS: ${{ secrets.VPN_PASS }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq openvpn
+          echo "$VPN_CONFIG" | base64 -d > /tmp/nord.ovpn
+          echo "$VPN_USER" > /tmp/auth.txt
+          echo "$VPN_PASS" >> /tmp/auth.txt
+          sudo openvpn --config /tmp/nord.ovpn --auth-user-pass /tmp/auth.txt --daemon --log /tmp/vpn.log
+          for i in $(seq 1 30); do
+            if grep -q "Initialization Sequence Completed" /tmp/vpn.log 2>/dev/null; then
+              echo "VPN verbunden"; break
+            fi
+            sleep 1
+          done
+          if ! grep -q "Initialization Sequence Completed" /tmp/vpn.log 2>/dev/null; then
+            echo "VPN-Verbindung fehlgeschlagen:"; sudo tail -n 30 /tmp/vpn.log; exit 1
+          fi
+          curl -s https://ipinfo.io/ip
 
-# Werden ohne Beachtung von Groß-/Kleinschreibung im Response-Text gesucht.
-CHALLENGE_MARKERS = (
-    "Just a moment",
-    "cf-challenge",
-    "Enable JavaScript",
-    "challenge-platform",
-    "cf_chl_",
-    "Checking your browser",
-)
+      - name: Seite abrufen
+        id: fetch
+        continue-on-error: true
+        run: python fetch_page.py
 
-HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-    ),
-    "Accept": "application/json, text/plain, */*",
-    "Accept-Language": "de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7",
-    "Referer": "https://www.116117-termine.de/",
-    "Authorization": "Basic OkRGP4aTNetQWS1TqkJX",
-}
+      - name: Chromium installieren
+        if: steps.fetch.outcome == 'failure'
+        run: python -m playwright install --with-deps chromium
 
+      - name: Fallback
+        if: steps.fetch.outcome == 'failure'
+        env:
+          STATE_JSON: ${{ secrets.STATE_JSON }}
+        run: |
+          if [ -n "$STATE_JSON" ]; then
+            echo "$STATE_JSON" | base64 -d > state.json
+          fi
+          python fallback.py
 
-def load_cookies(path: Path) -> httpx.Cookies:
-    """Lädt Cookies aus der JSON-Datei; fehlt sie, gibt es ein leeres Jar."""
-    cookies = httpx.Cookies()
-    if not path.exists():
-        return cookies
-    for entry in json.loads(path.read_text(encoding="utf-8")):
-        cookies.set(entry["name"], entry["value"], domain=entry.get("domain", ""))
-    return cookies
-
-
-def save_cookies(cookies: httpx.Cookies, path: Path) -> None:
-    """Schreibt alle Cookies im Jar als [{name, value, domain}] in die JSON-Datei."""
-    data = [
-        {"name": c.name, "value": c.value, "domain": c.domain}
-        for c in cookies.jar
-    ]
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-
-
-def build_client() -> httpx.Client:
-    client = httpx.Client(
-        headers=HEADERS,
-        cookies=load_cookies(COOKIE_FILE),
-        follow_redirects=True,
-        timeout=TIMEOUT,
-    )
-
-    # Läuft nach jeder Response (auch bei jedem Redirect-Schritt). httpx hat
-    # Set-Cookie zu diesem Zeitpunkt bereits ins Jar übernommen.
-    def persist_cookies(response: httpx.Response) -> None:
-        save_cookies(client.cookies, COOKIE_FILE)
-
-    client.event_hooks["response"].append(persist_cookies)
-    return client
-
-
-def check_term(body: str) -> bool:
-    """True, wenn freie Termine vorliegen (leere Trefferliste kommt NICHT vor).
-
-    Wird auch von fallback.py genutzt.
-    """
-    return EMPTY_MARKER not in body
-
-
-def is_challenge(text: str) -> bool:
-    """True, wenn der Text einen der typischen Challenge-Marker enthält."""
-    lowered = text.lower()
-    return any(marker.lower() in lowered for marker in CHALLENGE_MARKERS)
-
-
-def fetch_with_retry(client: httpx.Client, url: str) -> httpx.Response:
-    """GET mit Retry bei 403/503: erster Versuch plus bis zu MAX_RETRIES Wiederholungen.
-
-    Enthält eine Response eine Challenge-Seite, wird sofort mit Exit-Code 2
-    abgebrochen – ein einfacher Retry löst die Challenge ohnehin nicht.
-    """
-    for attempt in range(MAX_RETRIES + 1):
-        response = client.get(url)
-        if is_challenge(response.text):
-            print("CHALLENGE")
-            sys.exit(2)
-        if response.status_code not in RETRY_STATUS:
-            return response
-        if attempt == MAX_RETRIES:
-            break
-        delay = BACKOFF_BASE ** (attempt + 1)
-        print(
-            f"Status {response.status_code} – neuer Versuch in {delay}s "
-            f"({attempt + 1}/{MAX_RETRIES})",
-            file=sys.stderr,
-        )
-        time.sleep(delay)
-
-    print(
-        f"Fehler: {url} lieferte nach {MAX_RETRIES} Wiederholungen weiterhin "
-        f"Status {response.status_code} ({response.reason_phrase}). Abbruch.",
-        file=sys.stderr,
-    )
-    sys.exit(1)
-
-
-def main() -> None:
-    with build_client() as client:
-        response = fetch_with_retry(client, URL)
-        response.raise_for_status()
-        OUTPUT_FILE.write_text(response.text, encoding="utf-8")
-        print(f"{response.status_code} – {len(response.text)} Zeichen gespeichert in {OUTPUT_FILE}")
-
-    if check_term(response.text):
-        print(f"TREFFER: freie Termine laut {URL}")
-        sys.exit(0)
-
-    print(f"Kein Treffer: keine freien Termine laut {URL}.", file=sys.stderr)
-    sys.exit(1)
-
-
-if __name__ == "__main__":
-    main()
+      - name: Notify
+        if: success()
+        env:
+          NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
+        run: |
+          if [ -n "$NOTIFY_URL" ]; then
+            curl --fail-with-body -X POST -H "Content-Type: text/plain" --data "Treffer" "$NOTIFY_URL"
+          else
+            echo "Kein NOTIFY_URL gesetzt"
+          fi

@@ -31,7 +31,7 @@ jobs:
             echo "$COOKIES_JSON" | base64 -d > cookies.json
           else
             echo "Kein COOKIES_JSON gesetzt – weiter ohne Cookies"
-          fi
+            
 - name: NordVPN verbinden
         env:
           VPN_CONFIG: ${{ secrets.VPN_CONFIG }}

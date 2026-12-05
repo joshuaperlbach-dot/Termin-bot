@@ -89,6 +89,7 @@ jobs:
         env:
           NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
           MESSAGE: ${{ steps.fallback.outputs.message }}
+          SEARCH_URL: ${{ steps.fallback.outputs.url }}
         run: |
           if [ -z "$NOTIFY_URL" ]; then
             echo "Kein NOTIFY_URL gesetzt"
@@ -97,9 +98,16 @@ jobs:
           if [ -z "$MESSAGE" ]; then
             MESSAGE="Termine frei! Jetzt auf 116117-termine.de buchen."
           fi
+          # Click: Tippen auf die Nachricht öffnet die Suchseite.
+          # Actions: zusätzlicher Button (Header nur ASCII, daher "oeffnen").
+          LINK_HEADERS=()
+          if [ -n "$SEARCH_URL" ]; then
+            LINK_HEADERS=(-H "Click: $SEARCH_URL" -H "Actions: view, Suche oeffnen, $SEARCH_URL")
+          fi
           curl --fail-with-body -sS --retry 3 --max-time 15 \
             -H "Title: Termin-Check" \
             -H "Priority: high" \
             -H "Tags: calendar" \
+            "${LINK_HEADERS[@]}" \
             -d "$MESSAGE" \
             "$NOTIFY_URL"

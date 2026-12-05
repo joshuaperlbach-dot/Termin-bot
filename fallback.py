@@ -48,6 +48,7 @@ def set_outputs(result: str, message: str = "") -> None:
         with open(output, "a", encoding="utf-8") as f:
             f.write(f"result={result}\n")
             f.write(f"message={PREFIX + message if message else ''}\n")
+            f.write(f"url={URL}\n")
 
 
 def main() -> None:
@@ -114,7 +115,7 @@ def main() -> None:
         return
 
     if count is not None:
-        message = f"{count} Termine frei! Jetzt auf 116117-termine.de buchen."
+        message = f"{count} Termine frei! Tippen zum Öffnen der Suche."
         print(f"TREFFER: {message}")
         set_outputs("hit", message)
         return

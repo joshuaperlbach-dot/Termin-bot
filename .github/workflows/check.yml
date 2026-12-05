@@ -26,11 +26,12 @@ jobs:
       - name: Cookies aus Secret
         env:
           COOKIES_JSON: ${{ secrets.COOKIES_JSON }}
-        run: |
+   run: |
           if [ -n "$COOKIES_JSON" ]; then
             echo "$COOKIES_JSON" | base64 -d > cookies.json
           else
-            echo "Kein COOKIES_JSON gesetzt – weiter ohne Cookies"
+            echo "Kein COOKIES_JSON gesetzt - weiter ohne Cookies"
+          fi
             
 - name: NordVPN verbinden
         env:

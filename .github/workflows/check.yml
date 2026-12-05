@@ -1,2 +1,62 @@
-httpx
-playwright
+name: Termin-Check
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/10 * * * *"
+
+concurrency:
+  group: termin-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Abhängigkeiten installieren
+        run: pip install -r requirements.txt
+
+      - name: Cookies aus Secret
+        env:
+          COOKIES_JSON: ${{ secrets.COOKIES_JSON }}
+        run: |
+          if [ -n "$COOKIES_JSON" ]; then
+            echo "$COOKIES_JSON" | base64 -d > cookies.json
+          else
+            echo "Kein COOKIES_JSON gesetzt – weiter ohne Cookies"
+          fi
+
+      - name: Seite abrufen
+        run: python fetch_page.py
+
+      - name: Chromium installieren
+        if: failure()
+        run: python -m playwright install --with-deps chromium
+
+      - name: Fallback
+        if: failure()
+        env:
+          STATE_JSON: ${{ secrets.STATE_JSON }}
+        run: |
+          if [ -n "$STATE_JSON" ]; then
+            echo "$STATE_JSON" | base64 -d > state.json
+          fi
+          python fallback.py
+
+      - name: Notify
+        if: success()
+        env:
+          NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
+        run: |
+          if [ -n "$NOTIFY_URL" ]; then
+            curl --fail-with-body -X POST -H "Content-Type: text/plain" --data "Treffer" "$NOTIFY_URL"
+          else
+            echo "Kein NOTIFY_URL gesetzt"
+          fi

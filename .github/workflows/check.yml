@@ -49,25 +49,19 @@ jobs:
           fi
           curl -s https://ipinfo.io/ip
 
-      # 0 = Treffer, 1 = kein Treffer oder Fehler, 2 = Challenge (dann Fallback)
+      # Endet das Script nicht mit 0 (Treffer), übernimmt der Fallback.
       - name: Seite abrufen
         id: fetch
-        run: |
-          set +e
-          python fetch_page.py
-          code=$?
-          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
-          if [ "$code" -ne 0 ] && [ "$code" -ne 2 ]; then
-            exit "$code"
-          fi
+        continue-on-error: true
+        run: python fetch_page.py
 
       - name: Chromium installieren
-        if: steps.fetch.outputs.exit_code == '2'
+        if: steps.fetch.outcome == 'failure'
         run: python -m playwright install --with-deps chromium
 
       - name: Fallback
         id: fallback
-        if: steps.fetch.outputs.exit_code == '2'
+        if: steps.fetch.outcome == 'failure'
         env:
           STATE_JSON: ${{ secrets.STATE_JSON }}
         run: |
@@ -77,7 +71,7 @@ jobs:
           python fallback.py
 
       - name: Notify
-        if: steps.fetch.outputs.exit_code == '0' || steps.fallback.outcome == 'success'
+        if: steps.fetch.outcome == 'success' || steps.fallback.outcome == 'success'
         env:
           NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
         run: |

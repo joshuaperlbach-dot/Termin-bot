@@ -32,7 +32,29 @@ jobs:
           else
             echo "Kein COOKIES_JSON gesetzt – weiter ohne Cookies"
           fi
-
+- name: NordVPN verbinden
+        env:
+          VPN_CONFIG: ${{ secrets.VPN_CONFIG }}
+          VPN_USER: ${{ secrets.VPN_USER }}
+          VPN_PASS: ${{ secrets.VPN_PASS }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq openvpn
+          echo "$VPN_CONFIG" | base64 -d > /tmp/nord.ovpn
+          echo "$VPN_USER" > /tmp/auth.txt
+          echo "$VPN_PASS" >> /tmp/auth.txt
+          sudo openvpn --config /tmp/nord.ovpn --auth-user-pass /tmp/auth.txt --daemon --log /tmp/vpn.log
+          for i in $(seq 1 30); do
+            if grep -q "Initialization Sequence Completed" /tmp/vpn.log 2>/dev/null; then
+              echo "VPN verbunden"; break
+            fi
+            sleep 1
+          done
+          if ! grep -q "Initialization Sequence Completed" /tmp/vpn.log 2>/dev/null; then
+            echo "VPN-Verbindung fehlgeschlagen:"; sudo tail -n 30 /tmp/vpn.log; exit 1
+          fi
+          curl -s https://ipinfo.io/ip
+          
       - name: Seite abrufen
         run: python fetch_page.py
 

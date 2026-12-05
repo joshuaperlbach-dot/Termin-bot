@@ -83,3 +83,6 @@ jobs:
           else
             echo "Kein NOTIFY_URL gesetzt"
           fi
+
+
+Das wirft mir immer errors. korrigier den mal, dann paste ich das neu

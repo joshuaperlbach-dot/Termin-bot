@@ -27,7 +27,8 @@ jobs:
             --jq '.workflow_runs[] | [.event, (.conclusion // "laeuft")] | @tsv' > runs.tsv
 
           TOTAL=$(wc -l < runs.tsv)
-          AUTO=$(awk -F'\t' '$1 == "schedule"' runs.tsv | wc -l)
+          # Automatisch = GitHub-Zeitplan (schedule) oder cron-job.org (workflow_dispatch).
+          AUTO=$(awk -F'\t' '$1 == "schedule" || $1 == "workflow_dispatch"' runs.tsv | wc -l)
           OK=$(awk -F'\t' '$2 == "success"' runs.tsv | wc -l)
           FAIL=$(awk -F'\t' '$2 == "failure"' runs.tsv | wc -l)
           OTHER=$((TOTAL - OK - FAIL))

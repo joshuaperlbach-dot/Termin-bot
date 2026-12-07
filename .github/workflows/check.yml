@@ -84,6 +84,10 @@ jobs:
 
       # Nachricht per ntfy bei Treffer ("hit") oder unbekannter Seite ("different").
       # Bei "0 TERMINE IM UMKREIS" ("none") kommt keine Nachricht.
+      # Priorität (steuert am Handy, was bimmelt):
+      #   Treffer         -> 5 (urgent): ALARM, nur diese Meldung soll laut sein
+      #   Seite anders    -> 3 (default): normale Meldung
+      #   Tagesbericht    -> 2 (low), siehe daily-report.yml: still
       # NOTIFY_URL = ntfy-Topic-Adresse, z. B. https://ntfy.sh/dein-geheimer-topic
       - name: Notify
         if: >-
@@ -93,6 +97,7 @@ jobs:
         env:
           NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
           MESSAGE: ${{ steps.fallback.outputs.message }}
+          RESULT: ${{ steps.fetch.outcome == 'success' && 'hit' || steps.fallback.outputs.result }}
           SEARCH_URL: ${{ steps.fallback.outputs.url }}
         run: |
           if [ -z "$NOTIFY_URL" ]; then
@@ -108,9 +113,19 @@ jobs:
           if [ -n "$SEARCH_URL" ]; then
             LINK_HEADERS=(-H "Click: $SEARCH_URL" -H "Actions: view, Suche oeffnen, $SEARCH_URL")
           fi
+          if [ "$RESULT" = "hit" ]; then
+            TITLE="TERMIN FREI - jetzt buchen!"
+            PRIORITY="urgent"
+            TAGS="rotating_light,calendar"
+          else
+            TITLE="Termin-Check: bitte pruefen"
+            PRIORITY="default"
+            TAGS="warning"
+          fi
           curl --fail-with-body -sS --retry 3 --max-time 15 \
-            -H "Title: Termin-Check" \
-            -H "Tags: calendar" \
+            -H "Title: $TITLE" \
+            -H "Priority: $PRIORITY" \
+            -H "Tags: $TAGS" \
             "${LINK_HEADERS[@]}" \
             -d "$MESSAGE" \
             "$NOTIFY_URL"

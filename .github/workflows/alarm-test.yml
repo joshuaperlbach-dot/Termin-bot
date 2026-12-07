@@ -1,0 +1,40 @@
+name: Alarm-Test
+
+# Schickt per Knopfdruck eine Probe-Meldung an ntfy, damit man am Handy
+# prüfen kann, was bimmelt und was nicht. Kein VPN, keine Terminseite.
+on:
+  workflow_dispatch:
+    inputs:
+      stufe:
+        description: "Welche Meldung testen?"
+        type: choice
+        default: "alarm (Termin frei, Priorität 5)"
+        options:
+          - "alarm (Termin frei, Priorität 5)"
+          - "normal (Seite anders, Priorität 3)"
+          - "still (Tagesbericht, Priorität 2)"
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Probe-Meldung senden
+        env:
+          NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
+          STUFE: ${{ inputs.stufe }}
+        run: |
+          if [ -z "$NOTIFY_URL" ]; then
+            echo "Kein NOTIFY_URL gesetzt"; exit 1
+          fi
+          case "$STUFE" in
+            alarm*)  PRIORITY="urgent";  TITLE="[TEST] TERMIN FREI - jetzt buchen!"; TAGS="rotating_light,calendar" ;;
+            normal*) PRIORITY="default"; TITLE="[TEST] Termin-Check: bitte pruefen"; TAGS="warning" ;;
+            *)       PRIORITY="low";     TITLE="[TEST] Termin-Check: alles ok";      TAGS="bar_chart" ;;
+          esac
+          curl --fail-with-body -sS --retry 3 --max-time 15 \
+            -H "Title: $TITLE" \
+            -H "Priority: $PRIORITY" \
+            -H "Tags: $TAGS" \
+            -d "Probe-Meldung ($STUFE). Kein echter Termin." \
+            "$NOTIFY_URL"

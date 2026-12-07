@@ -124,6 +124,10 @@ def main() -> None:
     if count is not None:
         message = f"{count} Termine frei! Tippen zum Öffnen der Suche."
         print(f"TREFFER: {message}")
+        # Zur Kontrolle: was die Seite direkt nach der Zeile anzeigt (Datum,
+        # Uhrzeit, Praxis). Secrets maskiert GitHub im Protokoll automatisch.
+        detail = " ".join(text[match.end():match.end() + 800].split())
+        print(f"Seitentext nach der Zeile: {detail}")
         set_outputs("hit", message)
         return
 

@@ -35,12 +35,17 @@ jobs:
 
           MSG="Heute: $TOTAL Läufe, davon $AUTO automatisch. $OK ok, $FAIL mit Fehler, $OTHER abgebrochen oder laufend."
           TITLE="Termin-Check: alles ok"
+          # Priorität: "alles ok" kommt still (low), Probleme normal (default).
+          # Laut (urgent) ist nur der echte Treffer in check.yml.
+          PRIORITY="low"
           if [ "$AUTO" -eq 0 ]; then
             MSG="$MSG Achtung: kein automatischer Lauf heute - Zeitplan prüfen!"
             TITLE="Termin-Check: bitte pruefen"
+            PRIORITY="default"
           elif [ "$FAIL" -gt 0 ]; then
             MSG="$MSG Fehlgeschlagene Läufe unter Actions ansehen."
             TITLE="Termin-Check: bitte pruefen"
+            PRIORITY="default"
           fi
           echo "$TITLE"
           echo "$MSG"
@@ -51,6 +56,7 @@ jobs:
           fi
           curl --fail-with-body -sS --retry 3 --max-time 15 \
             -H "Title: $TITLE" \
+            -H "Priority: $PRIORITY" \
             -H "Tags: bar_chart" \
             -H "Click: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions" \
             -d "$MSG" \

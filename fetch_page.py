@@ -6,6 +6,7 @@ zurückgeschrieben. Format: [{"name": ..., "value": ..., "domain": ...}, ...]
 
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -24,6 +25,16 @@ TIMEOUT = 20.0
 
 # Kommt dieser Text im JSON vor, ist die Trefferliste LEER (kein Termin frei).
 EMPTY_MARKER = '"suchergebnisse": []'
+
+# Praxen, die ADHS ausdrücklich ausschließen (z. B. "keine: 1)ADHS Behandlung"),
+# zählen nicht als Treffer. Wird auch von fallback.py genutzt.
+EXCLUDE_PATTERN = re.compile(r"keine\b.{0,80}?ADHS", re.IGNORECASE | re.DOTALL)
+
+
+def is_excluded(text: str) -> bool:
+    """True, wenn der Text eines Termins ADHS ausschließt."""
+    return EXCLUDE_PATTERN.search(text) is not None
+
 
 RETRY_STATUS = {403, 503}
 MAX_RETRIES = 3
@@ -92,7 +103,19 @@ def check_term(body: str) -> bool:
 
     Wird auch von fallback.py genutzt.
     """
-    return EMPTY_MARKER not in body
+    if EMPTY_MARKER in body:
+        return False
+    # Treffer nur, wenn mindestens ein Ergebnis ADHS nicht ausschließt.
+    try:
+        results = json.loads(body).get("suchergebnisse")
+    except (ValueError, AttributeError):
+        return True
+    if not isinstance(results, list):
+        return True
+    usable = [r for r in results if not is_excluded(json.dumps(r, ensure_ascii=False))]
+    if results and not usable:
+        print(f"{len(results)} Ergebnisse, aber alle schließen ADHS aus.")
+    return bool(usable)
 
 
 def is_challenge(text: str) -> bool:

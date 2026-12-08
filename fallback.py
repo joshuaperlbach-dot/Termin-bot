@@ -18,7 +18,7 @@ from playwright.sync_api import sync_playwright
 
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
-from fetch_page import OUTPUT_FILE
+from fetch_page import OUTPUT_FILE, is_excluded
 
 # Vermittlungscode und Postleitzahl kommen aus den GitHub-Secrets
 # TERMIN_CODE und TERMIN_PLZ (Umgebungsvariablen), nicht aus dem Code.
@@ -37,6 +37,24 @@ SETTLE_SECONDS = 15  # so lange wird "0 TERMINE" noch neu geprüft
 # Zeile oben auf der Ergebnisseite, z. B. "0 TERMINE IM UMKREIS VON 10 KM"
 # oder "237 TERMINE IM UMKREIS VON 5 KM".
 COUNT_PATTERN = re.compile(r"(?<!\d)(\d+)\s+TERMINE\s+IM\s+UMKREIS", re.IGNORECASE)
+
+# Jeder Termin-Block beginnt mit einem Datum, z. B. "Dienstag, 08.12.2026".
+DAY_PATTERN = re.compile(
+    r"(?:Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag|Sonntag),\s+\d{2}\.\d{2}\.\d{4}"
+)
+
+
+def usable_blocks(text: str, start: int) -> tuple[int, int]:
+    """(alle Termin-Blöcke, davon nutzbare) im Text ab start.
+
+    Nutzbar = schließt ADHS nicht aus. Findet sich kein Block, ist das
+    Ergebnis (0, 0) und der Aufrufer bleibt bei der Zahl aus der Kopfzeile.
+    """
+    rest = text[start:]
+    starts = [m.start() for m in DAY_PATTERN.finditer(rest)]
+    blocks = [rest[a:b] for a, b in zip(starts, starts[1:] + [len(rest)])]
+    usable = [b for b in blocks if not is_excluded(b)]
+    return len(blocks), len(usable)
 
 
 def appointment_count(text: str) -> int | None:
@@ -120,6 +138,16 @@ def main() -> None:
         print("Keine Treffer: Seite zeigt '0 TERMINE IM UMKREIS'.")
         set_outputs("none")
         return
+
+    if count:
+        total, usable = usable_blocks(text, match.end())
+        if total:
+            print(f"Termin-Blöcke: {total}, davon ohne ADHS-Ausschluss: {usable}")
+            if usable == 0:
+                print("Kein Treffer: alle Termine schließen ADHS aus.")
+                set_outputs("none")
+                return
+            count = usable
 
     if count is not None:
         message = f"{count} Termine frei! Tippen zum Öffnen der Suche."

@@ -26,9 +26,14 @@ TIMEOUT = 20.0
 # Kommt dieser Text im JSON vor, ist die Trefferliste LEER (kein Termin frei).
 EMPTY_MARKER = '"suchergebnisse": []'
 
-# Praxen, die ADHS ausdrücklich ausschließen (z. B. "keine: 1)ADHS Behandlung"),
-# zählen nicht als Treffer. Wird auch von fallback.py genutzt.
-EXCLUDE_PATTERN = re.compile(r"keine\b.{0,80}?ADHS", re.IGNORECASE | re.DOTALL)
+# Praxen, die ADHS ausdrücklich ausschließen, zählen nicht als Treffer.
+# Beispiele von der Seite: "keine: 1)ADHS Behandlung", "-- kein ADHS".
+# Wird auch von fallback.py genutzt.
+EXCLUDE_PATTERN = re.compile(
+    r"\b(?:kein|keine|keinerlei|ohne|nicht|ausgenommen|außer)\b.{0,40}?ADHS"
+    r"|ADHS.{0,20}?\b(?:ausgeschlossen|nicht)\b",
+    re.IGNORECASE | re.DOTALL,
+)
 
 
 def is_excluded(text: str) -> bool:
